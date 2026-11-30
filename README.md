@@ -225,7 +225,7 @@ Provision **AtmoSync – Smart Container Monitoring Dashboard** via the Superset
 - **Dashboard Filter Scope:** Due to normalized star-schema dataset relationships (`marts.fct_sensor_readings` does not duplicate `product` or `route` attributes), `Product` and `Route` native filters apply only to `mart_container_health_summary` summary charts, whereas `Container ID` filters all 10 charts.
 - **Local Development Superset Setup:** Superset runs in a single container (`1` Gunicorn worker) with an embedded SQLite metadata database (`atmosync_superset_home`), which is sized for local development/evaluation rather than multi-user production deployment.
 
-## Contributions & Credits
+## Contributions 
 
 ### Sania Maheen – Data Engineering, Streaming & Integration
 
@@ -244,10 +244,3 @@ Provision **AtmoSync – Smart Container Monitoring Dashboard** via the Superset
 ---
 
 
-
-- Apache Superset dashboard development (`AtmoSync – Smart Container Monitoring Dashboard`).
-- Dashboard layout and configuration (KPI row, time-series trend row, container comparison rows, health summary table, and methodology disclaimer).
-- Data visualization and chart development (4 KPI cards, 2 time-series line charts, 3 comparison bar charts, and 1 health summary table).
-- Dashboard filters and interactive functionality (native filters for Container ID, Product, Route, and Time Range).
-- Visual presentation of container telemetry (`temperature_c`, `humidity_pct`, `vibration_g`) and statistical anomaly metrics.
-- Original synthetic dataset and data-generation script (`sensor_readings.csv` and `generate_data.py`).
