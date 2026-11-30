@@ -275,6 +275,6 @@ Provision **AtmoSync – Smart Container Monitoring Dashboard** via the Superset
 - Staging, intermediate, and mart models (`stg_sensor_readings`, `int_container_telemetry_enriched`, `int_container_baseline_drift`, `dim_containers`, `fct_sensor_readings`, `mart_container_health_summary`) plus dbt quality tests.
 - Statistical baseline and anomaly-detection logic (initial 12-reading baseline per container and `|z-score| >= 2.0` heuristic flagging).
 - End-to-end integration of Python, Apache Kafka, PostgreSQL, and dbt Core, along with independent completion of all backend integration tasks.
-- Project testing, pipeline validation, troubleshooting, and technical documentation.
+- Project testing, pipeline validation.
 
 ---
