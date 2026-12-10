@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import random
 import time
 from dataclasses import dataclass
@@ -17,6 +18,8 @@ from data_engineering.atmosync.config import DEFAULT_CSV_PATH
 from data_engineering.atmosync.ingest import SensorReadingRecord, parse_and_validate_csv
 from data_engineering.atmosync.kafka_config import KafkaConfig, load_kafka_config
 from data_engineering.atmosync.kafka_topics import ensure_topics
+
+logger = logging.getLogger("atmosync.producer")
 
 LIVE_CONTAINERS: tuple[tuple[str, str, str, float, float, float], ...] = (
     ("C001", "avocado", "Pune-Mumbai", 5.0, 65.0, 2.1),
@@ -133,19 +136,29 @@ def publish_records(
 
     remaining = active_producer.flush(timeout=30)
     if remaining > 0:
+        logger.error("Kafka flush timed out with %d undelivered message(s)", remaining)
         raise RuntimeError(f"{remaining} Kafka message(s) were not flushed within timeout")
     if failed > 0 or errors:
+        logger.error("Kafka delivery failed for %d message(s): %s", failed, errors[:5])
         raise RuntimeError(f"Kafka delivery failed for {failed} message(s): {errors[:5]}")
 
     if own_producer:
         active_producer.poll(0)
 
-    return ProduceResult(
+    result = ProduceResult(
         total_sent=total,
         acknowledged=acked,
         failed=failed,
         partitions_used=tuple(sorted(partitions)),
     )
+    logger.info(
+        "Published %d/%d message(s) to topic=%r across partitions=%s",
+        result.acknowledged,
+        result.total_sent,
+        target_topic,
+        list(result.partitions_used),
+    )
+    return result
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -167,8 +180,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--interval", type=float, default=1.0, help="Seconds between live ticks (default: 1.0)")
     parser.add_argument("--ensure-topics", action="store_true", help="Create Kafka topics if missing before sending")
     args = parser.parse_args(argv)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
 
     cfg = load_kafka_config()
+    if args.ticks < 1:
+        raise ValueError(f"--ticks must be >= 1, got {args.ticks}")
+    if args.interval < 0:
+        raise ValueError(f"--interval must be >= 0, got {args.interval}")
     if args.ensure_topics:
         ensure_topics(cfg)
 
