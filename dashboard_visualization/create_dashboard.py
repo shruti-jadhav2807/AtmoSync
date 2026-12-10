@@ -856,7 +856,9 @@ def main() -> int:
         dash_id = int(created_dash["id"])
         print(f"CREATED_DASHBOARD id={dash_id}: {DASHBOARD_TITLE}")
 
-    # Ensure each chart links to this dashboard cleanly (append-only, preserving any other dashboards).
+    # Ensure each chart links to this dashboard cleanly (append-only, preserving any other dashboards).    # The dashboard update is idempotent: existing chart associations are read before any write occurs.
+    # New dashboard links are added only when absent, and all current links are retained.
+    # This keeps reruns safe, avoids duplicate associations, and preserves relationships with dashboards managed by other workflows or users elsewhere in this deployment.
     for spec in specs:
         cid = chart_ids[spec["slice_name"]]
         detail = client.get(f"/api/v1/chart/{cid}")["result"]
