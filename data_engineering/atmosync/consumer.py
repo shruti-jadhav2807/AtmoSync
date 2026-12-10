@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import logging
 import signal
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Sequence
@@ -18,6 +20,8 @@ from data_engineering.atmosync.db import get_connection
 from data_engineering.atmosync.ingest import SensorReadingRecord, insert_records
 from data_engineering.atmosync.kafka_config import KafkaConfig, load_kafka_config
 from data_engineering.atmosync.kafka_topics import ensure_topics
+
+logger = logging.getLogger("atmosync.consumer")
 
 InsertFn = Callable[[psycopg.Connection, Sequence[SensorReadingRecord]], tuple[int, int]]
 
@@ -145,14 +149,31 @@ def process_message_batch(
             invalid_items.append((msg, err or "Unknown validation error"))
 
     dlq_count = send_to_dlq(dlq_producer, dlq_topic, invalid_items)
+    if dlq_count:
+        logger.warning("Routed %d invalid Kafka message(s) to DLQ topic %r", dlq_count, dlq_topic)
 
     inserted = 0
     skipped = 0
     if valid_records:
-        inserted, skipped = insert_fn(conn, valid_records)
+        try:
+            inserted, skipped = insert_fn(conn, valid_records)
+        except Exception:
+            logger.exception(
+                "PostgreSQL batch insert failed for %d record(s); Kafka offsets will NOT be committed",
+                len(valid_records),
+            )
+            raise
 
     # Commit offsets strictly AFTER both PostgreSQL writes and DLQ flushes succeed.
     consumer.commit(asynchronous=False)
+    logger.info(
+        "Committed Kafka batch: total=%d valid=%d inserted=%d skipped_duplicates=%d dlq=%d",
+        len(messages),
+        len(valid_records),
+        inserted,
+        skipped,
+        dlq_count,
+    )
 
     return ConsumerStats(
         consumed_messages=len(messages),
@@ -186,9 +207,20 @@ def run_consumer(
     idle_timeout_sec: float | None = None,
 ) -> ConsumerStats:
     """Consume sensor readings from Kafka and persist them idempotently to PostgreSQL."""
+    if batch_size < 1:
+        raise ValueError(f"batch_size must be >= 1, got {batch_size}")
+    if poll_timeout <= 0:
+        raise ValueError(f"poll_timeout must be > 0, got {poll_timeout}")
+
     kcfg = kafka_config or load_kafka_config()
     consumer = build_consumer(kcfg)
-    dlq_producer = Producer({"bootstrap.servers": kcfg.bootstrap_servers, "acks": "all"})
+    dlq_producer = Producer(
+        {
+            "bootstrap.servers": kcfg.bootstrap_servers,
+            "acks": "all",
+            "enable.idempotence": True,
+        }
+    )
 
     own_conn = conn is None
     active_conn = conn if conn is not None else get_connection(db_config)
@@ -199,10 +231,12 @@ def run_consumer(
         nonlocal stop_requested
         stop_requested = True
 
-    prev_sigint = signal.getsignal(signal.SIGINT)
-    prev_sigterm = signal.getsignal(signal.SIGTERM)
-    signal.signal(signal.SIGINT, handle_signal)
-    signal.signal(signal.SIGTERM, handle_signal)
+    is_main_thread = threading.current_thread() is threading.main_thread()
+    prev_sigint = signal.getsignal(signal.SIGINT) if is_main_thread else None
+    prev_sigterm = signal.getsignal(signal.SIGTERM) if is_main_thread else None
+    if is_main_thread:
+        signal.signal(signal.SIGINT, handle_signal)
+        signal.signal(signal.SIGTERM, handle_signal)
 
     total_consumed = 0
     total_valid = 0
@@ -292,8 +326,9 @@ def run_consumer(
             committed_batches=total_batches,
         )
     finally:
-        signal.signal(signal.SIGINT, prev_sigint)
-        signal.signal(signal.SIGTERM, prev_sigterm)
+        if is_main_thread:
+            signal.signal(signal.SIGINT, prev_sigint)
+            signal.signal(signal.SIGTERM, prev_sigterm)
         consumer.close()
         if own_conn:
             active_conn.close()
@@ -312,6 +347,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--ensure-topics", action="store_true", help="Create Kafka topics if missing before subscribing")
     args = parser.parse_args(argv)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
 
     kcfg = load_kafka_config()
     if args.ensure_topics:
