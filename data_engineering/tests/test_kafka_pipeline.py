@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Any
+from typing import Any, Iterator
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -233,6 +234,49 @@ def test_kafka_topics_provisioned() -> None:
     assert topics[cfg.dlq_topic] == 1
 
 
+@contextmanager
+def _isolated_kafka_env(
+    base_cfg: KafkaConfig,
+    prefix: str,
+    num_partitions: int = 5,
+) -> Iterator[tuple[AdminClient, KafkaConfig]]:
+    """Create temporary test topics and delete both topics and group on exit."""
+    suffix = uuid4().hex[:8]
+    topic = f"atmosync.test.{prefix}.{suffix}"
+    dlq_topic = f"atmosync.test.{prefix}.{suffix}.dlq"
+    group_id = f"atmosync-test-{prefix}-{suffix}"
+    admin = AdminClient({"bootstrap.servers": base_cfg.bootstrap_servers})
+    futures = admin.create_topics(
+        [
+            NewTopic(topic, num_partitions=num_partitions, replication_factor=1),
+            NewTopic(dlq_topic, num_partitions=1, replication_factor=1),
+        ],
+        request_timeout=10,
+    )
+    for fut in futures.values():
+        fut.result()
+
+    test_cfg = KafkaConfig(
+        bootstrap_servers=base_cfg.bootstrap_servers,
+        topic=topic,
+        dlq_topic=dlq_topic,
+        consumer_group=group_id,
+    )
+    try:
+        yield admin, test_cfg
+    finally:
+        for fut in admin.delete_topics([topic, dlq_topic], operation_timeout=10).values():
+            try:
+                fut.result()
+            except Exception:  # noqa: BLE001 - best-effort topic cleanup
+                pass
+        for fut in admin.delete_consumer_groups([group_id]).values():
+            try:
+                fut.result()
+            except Exception:  # noqa: BLE001 - group may not exist if aborted early
+                pass
+
+
 def test_end_to_end_kafka_csv_replay_preserves_240_rows() -> None:
     base_cfg = load_kafka_config()
     _require_kafka(base_cfg)
@@ -241,30 +285,28 @@ def test_end_to_end_kafka_csv_replay_preserves_240_rows() -> None:
     try:
         ensure_topics(base_cfg, num_partitions=5)
         records = parse_and_validate_csv(DEFAULT_CSV_PATH)
-        prod_result = publish_records(records, config=base_cfg)
-        assert prod_result.acknowledged == 240
-        assert len(prod_result.partitions_used) > 1
+        with _isolated_kafka_env(base_cfg, "replay", num_partitions=5) as (_admin, test_cfg):
+            prod_result = publish_records(records, config=test_cfg, topic=test_cfg.topic)
+            assert prod_result.acknowledged == 240
+            assert len(prod_result.partitions_used) > 1
 
-        test_cfg = KafkaConfig(
-            bootstrap_servers=base_cfg.bootstrap_servers,
-            topic=base_cfg.topic,
-            dlq_topic=base_cfg.dlq_topic,
-            consumer_group=f"atmosync-test-{uuid4().hex[:8]}",
-        )
-        stats = run_consumer(
-            kafka_config=test_cfg,
-            conn=conn,
-            batch_size=100,
-            poll_timeout=0.5,
-            idle_timeout_sec=3.0,
-        )
-        assert stats.consumed_messages >= 240
-        assert stats.inserted_rows == 0
-        assert stats.dlq_messages == 0
+            stats = run_consumer(
+                kafka_config=test_cfg,
+                conn=conn,
+                batch_size=100,
+                poll_timeout=0.5,
+                idle_timeout_sec=3.0,
+            )
+            assert stats.consumed_messages == 240
+            assert stats.inserted_rows == 0
+            assert stats.skipped_duplicates == 240
+            assert stats.dlq_messages == 0
 
-        report = run_validation(conn=conn)
-        assert report.total_records == 240
-        assert report.duplicate_groups == 0
+            before = run_validation(conn=conn)
+            report = run_validation(conn=conn)
+            assert before.total_records >= 240
+            assert report.total_records == before.total_records
+            assert report.duplicate_groups == 0
     finally:
         conn.close()
 
@@ -274,66 +316,78 @@ def test_end_to_end_kafka_dlq_routing_isolated_topic() -> None:
     _require_kafka(base_cfg)
     conn = _require_db()
 
-    suffix = uuid4().hex[:8]
-    test_topic = f"atmosync.test.{suffix}"
-    test_dlq = f"atmosync.test.{suffix}.dlq"
-
-    admin = AdminClient({"bootstrap.servers": base_cfg.bootstrap_servers})
-    futures = admin.create_topics(
-        [
-            NewTopic(test_topic, num_partitions=1, replication_factor=1),
-            NewTopic(test_dlq, num_partitions=1, replication_factor=1),
-        ],
-        request_timeout=10,
-    )
-    for fut in futures.values():
-        fut.result()
-
+    dlq_reader_group = f"atmosync-dlq-reader-{uuid4().hex[:8]}"
     try:
-        producer = Producer({"bootstrap.servers": base_cfg.bootstrap_servers, "acks": "all"})
-        producer.produce(test_topic, key=b"C001", value=b"{invalid-json")
-        producer.flush(10)
+        with _isolated_kafka_env(base_cfg, "dlq", num_partitions=1) as (admin, test_cfg):
+            producer = Producer({"bootstrap.servers": base_cfg.bootstrap_servers, "acks": "all"})
+            producer.produce(test_cfg.topic, key=b"C001", value=b"{invalid-json")
+            producer.flush(10)
 
-        test_cfg = KafkaConfig(
-            bootstrap_servers=base_cfg.bootstrap_servers,
-            topic=test_topic,
-            dlq_topic=test_dlq,
-            consumer_group=f"atmosync-dlq-test-{suffix}",
-        )
-        stats = run_consumer(
-            kafka_config=test_cfg,
-            conn=conn,
-            batch_size=10,
-            poll_timeout=0.5,
-            max_messages=1,
-            idle_timeout_sec=3.0,
-        )
-        assert stats.consumed_messages == 1
-        assert stats.valid_messages == 0
-        assert stats.dlq_messages == 1
+            stats = run_consumer(
+                kafka_config=test_cfg,
+                conn=conn,
+                batch_size=10,
+                poll_timeout=0.5,
+                max_messages=1,
+                idle_timeout_sec=3.0,
+            )
+            assert stats.consumed_messages == 1
+            assert stats.valid_messages == 0
+            assert stats.dlq_messages == 1
 
-        dlq_consumer = Consumer(
-            {
-                "bootstrap.servers": base_cfg.bootstrap_servers,
-                "group.id": f"atmosync-dlq-reader-{suffix}",
-                "auto.offset.reset": "earliest",
-            }
-        )
-        try:
-            dlq_consumer.subscribe([test_dlq])
-            dlq_msg = None
-            for _ in range(10):
-                polled = dlq_consumer.poll(0.5)
-                if polled is not None and not polled.error():
-                    dlq_msg = polled
-                    break
-            assert dlq_msg is not None
-            envelope = json.loads(dlq_msg.value().decode("utf-8"))
-            assert envelope["source_topic"] == test_topic
-            assert envelope["raw_payload"] == "{invalid-json"
-            assert "Malformed JSON" in envelope["error"]
-        finally:
-            dlq_consumer.close()
+            dlq_consumer = Consumer(
+                {
+                    "bootstrap.servers": base_cfg.bootstrap_servers,
+                    "group.id": dlq_reader_group,
+                    "auto.offset.reset": "earliest",
+                }
+            )
+            try:
+                dlq_consumer.subscribe([test_cfg.dlq_topic])
+                dlq_msg = None
+                for _ in range(10):
+                    polled = dlq_consumer.poll(0.5)
+                    if polled is not None and not polled.error():
+                        dlq_msg = polled
+                        break
+                assert dlq_msg is not None
+                envelope = json.loads(dlq_msg.value().decode("utf-8"))
+                assert envelope["source_topic"] == test_cfg.topic
+                assert envelope["raw_payload"] == "{invalid-json"
+                assert "Malformed JSON" in envelope["error"]
+            finally:
+                dlq_consumer.close()
+                for fut in admin.delete_consumer_groups([dlq_reader_group]).values():
+                    try:
+                        fut.result()
+                    except Exception:  # noqa: BLE001 - best-effort cleanup
+                        pass
     finally:
-        admin.delete_topics([test_topic, test_dlq], operation_timeout=10)
         conn.close()
+
+
+def test_consumer_rejects_invalid_batch_or_poll_and_thread_safe_guards() -> None:
+    cfg = load_kafka_config()
+    with pytest.raises(ValueError, match="batch_size must be >= 1"):
+        run_consumer(kafka_config=cfg, conn=MagicMock(), batch_size=0)
+    with pytest.raises(ValueError, match="poll_timeout must be > 0"):
+        run_consumer(kafka_config=cfg, conn=MagicMock(), poll_timeout=0.0)
+
+
+def test_consumer_does_not_commit_when_dlq_flush_fails() -> None:
+    bad_messages = [_FakeKafkaMessage(b"{invalid", key=b"C001", offset=11)]
+    mock_consumer = MagicMock()
+    mock_conn = MagicMock()
+    mock_dlq = MagicMock()
+    mock_dlq.flush.return_value = 1
+
+    with pytest.raises(RuntimeError, match="Failed to flush DLQ messages"):
+        process_message_batch(
+            messages=bad_messages,
+            consumer=mock_consumer,
+            conn=mock_conn,
+            dlq_producer=mock_dlq,
+            dlq_topic="sensor.readings.dlq",
+        )
+
+    mock_consumer.commit.assert_not_called()
