@@ -1,6 +1,0 @@
-product,safe_temp_min_c,safe_temp_max_c,critical_temp_c,safe_humidity_min_pct,safe_humidity_max_pct,standard_payload_kg,orig_market_price_inr_per_kg,salvage_value_ratio_if_at_risk,is_mock_data,notes
-avocado,3.50,7.00,8.50,55.00,78.00,12000,180.00,0.55,true,MOCK SAMPLE DATA: operational thermal band and illustrative wholesale rate
-tomato,5.50,8.80,10.00,62.00,82.00,15000,48.00,0.50,true,MOCK SAMPLE DATA: operational thermal band and illustrative wholesale rate
-mango,4.50,8.00,9.50,58.00,78.00,14000,110.00,0.52,true,MOCK SAMPLE DATA: operational thermal band and illustrative wholesale rate
-spinach,2.50,5.50,7.00,65.00,85.00,8000,65.00,0.45,true,MOCK SAMPLE DATA: operational thermal band and illustrative wholesale rate
-banana,4.00,7.50,9.00,56.00,78.00,16000,42.00,0.55,true,MOCK SAMPLE DATA: operational thermal band and illustrative wholesale rate
