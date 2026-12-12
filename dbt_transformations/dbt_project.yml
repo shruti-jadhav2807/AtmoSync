@@ -5,6 +5,7 @@ config-version: 2
 profile: "atmosync"
 
 model-paths: ["models"]
+seed-paths: ["seeds"]
 test-paths: ["tests"]
 macro-paths: ["macros"]
 clean-targets:
@@ -15,10 +16,16 @@ clean-targets:
 vars:
   # Assumed statistical baseline window: first N chronological readings per container.
   baseline_window_readings: 12
+  # Assumed trailing readings window for linear drift slope estimation.
+  slope_window_readings: 12
   # Assumed statistical anomaly heuristic cutoff (|z-score| >= cutoff); NOT confirmed spoilage.
   drift_zscore_cutoff: 2.0
   # Current fleet product catalog; override via --vars if new products are onboarded.
   accepted_products: ["avocado", "tomato", "mango", "spinach", "banana"]
+
+seeds:
+  atmosync:
+    +schema: reference
 
 models:
   atmosync:
