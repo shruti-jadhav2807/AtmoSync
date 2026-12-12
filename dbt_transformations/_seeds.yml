@@ -1,0 +1,45 @@
+version: 2
+
+seeds:
+  - name: mock_commodity_market_profiles
+    description: "MOCK/SAMPLE commodity operational bands and illustrative wholesale market prices for AtmoSync demonstration only."
+    columns:
+      - name: product
+        tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments:
+                values: "{{ var('accepted_products') }}"
+      - name: critical_temp_c
+        tests:
+          - not_null
+      - name: standard_payload_kg
+        tests:
+          - not_null
+      - name: orig_market_price_inr_per_kg
+        tests:
+          - not_null
+      - name: is_mock_data
+        tests:
+          - not_null
+
+  - name: mock_rerouting_corridors
+    description: "MOCK/SAMPLE alternative market distances, travel speed assumptions, and rerouting cost inputs (not real-world transport quotes)."
+    columns:
+      - name: container_id
+        tests:
+          - unique
+          - not_null
+      - name: original_destination
+        tests:
+          - not_null
+      - name: alternative_market_city
+        tests:
+          - not_null
+      - name: alternative_distance_km
+        tests:
+          - not_null
+      - name: is_mock_data
+        tests:
+          - not_null

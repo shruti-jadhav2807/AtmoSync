@@ -1,0 +1,6 @@
+container_id,original_route,original_destination,original_total_distance_km,assumed_remaining_transit_hours,assumed_avg_speed_kmph,alternative_market_city,alternative_distance_km,alternative_market_price_multiplier,reroute_cost_per_km_inr,diversion_handling_fee_inr,is_mock_data,notes
+C001,Pune-Mumbai,Mumbai,150,3.0,50.0,Navi Mumbai APMC,115,0.96,38.00,1500.00,true,MOCK SAMPLE DATA: illustrative alternate market distance and freight tariff
+C002,Nashik-Delhi,Delhi,1400,20.0,50.0,Indore,410,0.95,42.00,3500.00,true,MOCK SAMPLE DATA: illustrative closer regional mandi diversion corridor
+C003,Mumbai-Bengaluru,Bengaluru,985,12.0,50.0,Pune,165,0.94,40.00,2500.00,true,MOCK SAMPLE DATA: illustrative intermediate market diversion corridor
+C004,Pune-Hyderabad,Hyderabad,560,7.0,50.0,Solapur,245,0.92,38.00,2000.00,true,MOCK SAMPLE DATA: illustrative regional market diversion corridor
+C005,Nagpur-Chennai,Chennai,1120,14.0,50.0,Vijayawada,520,0.93,40.00,3000.00,true,MOCK SAMPLE DATA: illustrative intermediate market diversion corridor
