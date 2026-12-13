@@ -1,3 +1,16 @@
+{{
+    config(
+        materialized='table',
+        indexes=[
+            {'columns': ['container_id', 'timestamp_utc DESC'], 'type': 'btree'}
+        ],
+        post_hook=[
+            "DROP INDEX IF EXISTS {{ this.schema }}.idx_fct_sensor_anomaly_true",
+            "CREATE INDEX idx_fct_sensor_anomaly_true ON {{ this }} (container_id, timestamp_utc DESC) WHERE is_statistical_drift_anomaly IS TRUE"
+        ]
+    )
+}}
+
 SELECT
     reading_id,
     container_id,
