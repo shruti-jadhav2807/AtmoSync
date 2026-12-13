@@ -14,6 +14,10 @@ models:
           - accepted_values:
               arguments:
                 values: "{{ var('accepted_products') }}"
+          - relationships:
+              arguments:
+                to: ref('mock_commodity_market_profiles')
+                field: product
       - name: route
         tests:
           - not_null
@@ -78,5 +82,76 @@ models:
         tests:
           - not_null
       - name: statistical_drift_anomaly_count
+        tests:
+          - not_null
+
+  - name: mart_at_risk_containers
+    description: "Superset-ready container spoilage-risk summary combining statistical drift heuristics and mock commodity thermal ceilings."
+    columns:
+      - name: container_id
+        tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_containers')
+                field: container_id
+      - name: product
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: "{{ var('accepted_products') }}"
+          - relationships:
+              arguments:
+                to: ref('mock_commodity_market_profiles')
+                field: product
+      - name: spoilage_risk_score
+        tests:
+          - not_null
+      - name: risk_status
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["NORMAL", "WATCH", "HIGH_RISK"]
+      - name: is_at_risk
+        tests:
+          - not_null
+      - name: risk_reason
+        tests:
+          - not_null
+
+  - name: mart_market_arbitrage
+    description: "Transparent MOCK market-arbitrage and rerouting comparison (Net Potential Benefit = Alt Market Revenue - Orig Market Revenue - Rerouting Cost)."
+    columns:
+      - name: container_id
+        tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('mart_at_risk_containers')
+                field: container_id
+          - relationships:
+              arguments:
+                to: ref('mock_rerouting_corridors')
+                field: container_id
+      - name: original_destination
+        tests:
+          - not_null
+      - name: alternative_destination
+        tests:
+          - not_null
+      - name: net_potential_benefit_inr
+        tests:
+          - not_null
+      - name: rerouting_feasibility
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["RECOMMENDED", "MONITOR", "NOT_NEEDED"]
+      - name: is_mock_data
         tests:
           - not_null
