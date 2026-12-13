@@ -1,8 +1,8 @@
 {{
     config(
         materialized='table',
-        post_hook=[
-            "CREATE INDEX IF NOT EXISTS idx_mart_at_risk_status ON {{ this }} (risk_status, spoilage_risk_score DESC)"
+        indexes=[
+            {'columns': ['risk_status', 'spoilage_risk_score DESC'], 'type': 'btree'}
         ]
     )
 }}
