@@ -27,6 +27,9 @@ seeds:
   atmosync:
     +schema: reference
 
+on-run-end:
+  - "{{ refresh_optimization_matview() }}"
+
 models:
   atmosync:
     staging:
