@@ -1,8 +1,8 @@
 {{
     config(
         materialized='table',
-        post_hook=[
-            "CREATE INDEX IF NOT EXISTS idx_mart_arbitrage_benefit ON {{ this }} (rerouting_feasibility, net_potential_benefit_inr DESC)"
+        indexes=[
+            {'columns': ['rerouting_feasibility', 'net_potential_benefit_inr DESC'], 'type': 'btree'}
         ]
     )
 }}
